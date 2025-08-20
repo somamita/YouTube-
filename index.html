@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>YouTube カレンダー（サムネ付き）</title>
+<style>
+  body { font-family: sans-serif; padding: 20px; }
+  input { width: 300px; }
+  table { border-collapse: collapse; margin-top: 20px; }
+  td, th { border: 1px solid #ccc; width: 140px; height: 150px; vertical-align: top; padding: 5px; text-align: center; }
+  .video { background: #f0f8ff; cursor: pointer; }
+  .video img { width: 120px; height: 67px; display:block; margin: 0 auto 5px; }
+  .header { text-align: center; }
+  button { margin-left: 10px; margin-top: 5px; }
+</style>
+</head>
+<body>
+
+<h1>YouTube カレンダー（サムネ付き）</h1>
+<label>チャンネルID: <input type="text" id="channelId" placeholder="例: UC_x5XG1OV2P6uZZ5FSM9Ttw"></label>
+<button id="fetchBtn">取得</button>
+
+<div id="monthNav" style="margin-top:10px;"></div>
+<div id="calendar"></div>
+
+<script>
+const API_KEY = 'AIzaSyDU8UH7nElrdByWbH6nnqRHSM-WFLCvhOw'; // 
+let videos = [];
+let monthsKeys = [];
+let currentMonthIndex = 0;
+
+const fetchBtn = document.getElementById('fetchBtn');
+const calendarDiv = document.getElementById('calendar');
+const monthNavDiv = document.getElementById('monthNav');
+
+fetchBtn.onclick = async () => {
+    const channelId = document.getElementById('channelId').value.trim();
+    if(!channelId){ alert("チャンネルIDを入力してください"); return; }
+
+    calendarDiv.innerHTML = '読み込み中...';
+    monthNavDiv.innerHTML = '';
+
+    try {
+        // 動画リスト取得
+        videos = [];
+        let nextPageToken = '';
+        do {
+            const res = await fetch(`https://www.googleapis.com/youtube/v3/search?key=${API_KEY}&channelId=${channelId}&part=snippet,id&order=date&maxResults=50&pageToken=${nextPageToken}`);
+            const data = await res.json();
+            nextPageToken = data.nextPageToken || '';
+            data.items.forEach(item => {
+                if(item.id.kind === "youtube#video"){
+                    videos.push({
+                        title: item.snippet.title,
+                        date: item.snippet.publishedAt,
+                        url: 'https://www.youtube.com/watch?v=' + item.id.videoId,
+                        thumbnail: item.snippet.thumbnails.medium.url
+                    });
+                }
+            });
+        } while(nextPageToken);
+
+        // 月ごとに分類
+        const months = {};
+        videos.forEach(v => {
+            const d = new Date(v.date);
+            const key = `${d.getFullYear()}-${d.getMonth()+1}`;
+            if(!months[key]) months[key] = [];
+            months[key].push(v);
+        });
+        monthsKeys = Object.keys(months).sort((a,b)=>new Date(a+'-01')-new Date(b+'-01'));
+        currentMonthIndex = monthsKeys.length - 1; // 最新月表示
+        displayMonth(months, monthsKeys[currentMonthIndex]);
+
+    } catch(e){
+        console.error(e);
+        calendarDiv.innerHTML = '取得に失敗しました';
+    }
+};
+
+function displayMonth(months, monthKey){
+    const [year, month] = monthKey.split('-').map(Number);
+    const firstDay = new Date(year, month-1, 1);
+    const lastDay = new Date(year, month, 0);
+    const videosThisMonth = months[monthKey] || [];
+
+    // カレンダー作成
+    let html = `<h2 class="header">${year}年 ${month}月</h2><table><tr>`;
+    const daysOfWeek = ['日','月','火','水','木','金','土'];
+    for(const d of daysOfWeek) html += `<th>${d}</th>`;
+    html += `</tr><tr>`;
+
+    for(let i=0;i<firstDay.getDay();i++) html += `<td></td>`;
+
+    for(let day=1; day<=lastDay.getDate(); day++){
+        const videoList = videosThisMonth.filter(v => new Date(v.date).getDate()===day);
+        if(videoList.length){
+            html += `<td class="video">`;
+            html += `<strong>${day}</strong><br>`;
+            videoList.forEach(v=>{
+                html += `<div onclick="window.open('${v.url}','_blank')">`;
+                html += `<img src="${v.thumbnail}" alt="${v.title}"><br>`;
+                html += `<span style="font-size:12px;">${v.title}</span>`;
+                html += `</div>`;
+            });
+            html += `</td>`;
+        } else {
+            html += `<td>${day}</td>`;
+        }
+        if((firstDay.getDay()+day)%7===0) html += `</tr><tr>`;
+    }
+
+    html += `</tr></table>`;
+
+    calendarDiv.innerHTML = html;
+
+    // 前後月ボタン
+    let navHtml = '';
+    if(currentMonthIndex>0) navHtml += `<button onclick="changeMonth(-1)">前の月</button>`;
+    if(currentMonthIndex<monthsKeys.length-1) navHtml += `<button onclick="changeMonth(1)">次の月</button>`;
+    monthNavDiv.innerHTML = navHtml;
+}
+
+function changeMonth(delta){
+    currentMonthIndex += delta;
+    const monthKey = monthsKeys[currentMonthIndex];
+    // 月ごとの動画データ再分類
+    const months = {};
+    videos.forEach(v => {
+        const d = new Date(v.date);
+        const key = `${d.getFullYear()}-${d.getMonth()+1}`;
+        if(!months[key]) months[key] = [];
+        months[key].push(v);
+    });
+    displayMonth(months, monthKey);
+}
+</script>
+
+</body>
+</html>
